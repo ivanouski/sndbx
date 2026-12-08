@@ -332,6 +332,71 @@ class RunTest < SndbxTestCase
                  sndbx('run', 'claude', '-v', first, '-v', second)
   end
 
+  def test_run_with_scratch_mounts_no_current_directory
+    write_claude_settings
+
+    result = sndbx('run', 'claude', '--scratch')
+
+    assert_equal "==> Starting scratch\n", result.out
+    assert_equal ['run', '--rm', '-it', '--label=sndbx.image=claude', '--name=scratch', *config_volume, *TERMINAL_ENV,
+                  'sndbx:claude'],
+                 docker_calls.last
+  end
+
+  def test_run_with_scratch_suffixes_the_name_with_the_lowest_free_number
+    write_claude_settings
+    add_docker_container('claude', 'scratch')
+
+    sndbx('run', 'claude', '--scratch')
+
+    assert_includes docker_calls.last, '--name=scratch-1'
+  end
+
+  def test_run_with_scratch_from_home
+    write_claude_settings
+
+    result = sndbx('run', 'claude', '--scratch', chdir: @home)
+
+    assert_predicate result, :success?
+    assert_empty docker_calls.last.grep(/\A--workdir/)
+  end
+
+  def test_run_with_scratch_starts_in_the_image_workdir_despite_volumes
+    write_claude_settings
+    api = mkdir('work/api')
+    sdk = mkdir('work/sdk')
+
+    sndbx('run', 'claude', '--scratch', '-v', api, '-v', "#{sdk}:/opt/sdk")
+
+    assert_equal ['run', '--rm', '-it', '--label=sndbx.image=claude', '--name=scratch', *volume('api', api),
+                  '-v', "#{sdk}:/opt/sdk", *config_volume, *TERMINAL_ENV, 'sndbx:claude'],
+                 docker_calls.last
+  end
+
+  def test_run_with_scratch_and_workdir
+    write_claude_settings
+    sdk = mkdir('work/sdk')
+
+    sndbx('run', 'claude', '--scratch', '-v', "#{sdk}:/opt/sdk", '-w', '/opt/sdk')
+
+    assert_includes docker_calls.last, '--workdir=/opt/sdk'
+    assert_includes docker_calls.last, '--name=sdk'
+  end
+
+  def test_workdir_with_scratch_needs_a_directory_volume
+    write_claude_settings
+
+    assert_error "workdir 'api' is not a directory volume, and there are none",
+                 sndbx('run', 'claude', '--scratch', '-w', 'api')
+  end
+
+  def test_refuses_to_mount_home_as_the_current_directory
+    write_claude_settings
+
+    assert_error "refusing to mount #{@home}, run with --scratch to mount no current directory",
+                 sndbx('run', 'claude', chdir: @home)
+  end
+
   def test_refuses_to_mount_home
     write_claude_settings
 

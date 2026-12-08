@@ -13,6 +13,8 @@ use crate::{Result, paths, print_status, unique};
 pub const MOUNT_ROOT: &str = "/workspace";
 const HOME_ROOT: &str = "/home";
 const ROOT_HOME: &str = "/root";
+/// The base of a scratch sandbox's name when it doesn't start in a volume
+const SCRATCH_NAME: &str = "scratch";
 /// Between the ports and the protocol in `-p`, like `53/udp`
 const PROTOCOL_SEPARATOR: char = '/';
 // Passed through from the host, what tools tell the terminal's colors and features by; docker sets TERM itself
@@ -25,6 +27,8 @@ pub struct Options {
     pub keep: bool,
     /// Mounts volumes without a destination at their host path rather than in `MOUNT_ROOT`
     pub host_paths: bool,
+    /// Mounts no current directory and starts in the image's workdir unless `workdir` names a volume
+    pub scratch: bool,
     pub docker_args: Vec<String>,
     /// `None` for the open network
     pub proxy: Option<Proxy>,
@@ -65,7 +69,8 @@ pub struct Sandbox {
     docker_args: Vec<String>,
     volumes: Vec<Volume>,
     ports: Vec<String>,
-    workdir: String,
+    /// `None` for the image's own workdir
+    workdir: Option<String>,
     proxy: Option<Proxy>,
 }
 
@@ -74,8 +79,8 @@ impl Sandbox {
         let mut docker_args = image.docker_args.clone();
         docker_args.extend(options.docker_args);
 
-        let volumes = volumes(&options.volumes, options.host_paths)?;
-        let workdir = workdir(&volumes, options.workdir.as_deref())?;
+        let volumes = volumes(&options.volumes, options.host_paths, options.scratch)?;
+        let workdir = workdir(&volumes, options.workdir.as_deref(), options.scratch)?;
 
         let ports = ports(&image, &options.ports, options.proxy.is_some())?;
 
@@ -115,19 +120,22 @@ impl Sandbox {
         docker::exec(&self.run_args(&config_target, name.as_deref()))
     }
 
-    /// After the host directory mounted at the workdir, so it's easy to exec into; `None` leaves the name to docker,
-    /// or to `--name` in the docker args
+    /// After the host directory mounted at the workdir, or `SCRATCH_NAME` in the image's workdir, so it's easy to
+    /// exec into; `None` leaves the name to docker, or to `--name` in the docker args
     fn container_name(&self) -> Result<Option<String>> {
         if has_name_arg(&self.docker_args) {
             return Ok(None);
         }
-        let Some(base) = self
-            .volumes
-            .iter()
-            .find(|volume| volume.target == self.workdir)
-            .and_then(|volume| volume.source.file_name())
-            .and_then(|name| container_base(&name.to_string_lossy()))
-        else {
+        let base = match &self.workdir {
+            None => Some(SCRATCH_NAME.to_string()),
+            Some(workdir) => self
+                .volumes
+                .iter()
+                .find(|volume| volume.target == *workdir)
+                .and_then(|volume| volume.source.file_name())
+                .and_then(|name| container_base(&name.to_string_lossy())),
+        };
+        let Some(base) = base else {
             return Ok(None);
         };
         // Even when the proxy is off, so a sandbox can't pass for it once it's on
@@ -148,7 +156,9 @@ impl Sandbox {
         if let Some(name) = name {
             args.push(format!("--name={name}"));
         }
-        args.push(format!("--workdir={}", self.workdir));
+        if let Some(workdir) = &self.workdir {
+            args.push(format!("--workdir={workdir}"));
+        }
         for volume in self.volume_specs(config_target) {
             args.extend(["-v".to_string(), volume]);
         }
@@ -196,14 +206,19 @@ impl Sandbox {
 }
 
 /// The directory volume the sandbox starts in: the one at `name` if it's absolute, else the one in the workspace
-/// it names, or the default
-fn workdir(volumes: &[Volume], name: Option<&str>) -> Result<String> {
+/// it names, or the default; `None` for the image's own workdir, the default with `scratch`
+fn workdir(volumes: &[Volume], name: Option<&str>, scratch: bool) -> Result<Option<String>> {
     let directories = directory_volumes(volumes);
-    let Some(default) = default_workdir(&directories) else {
-        bail!("no directory volume to start in");
+    let default = if scratch {
+        None
+    } else {
+        let Some(volume) = default_workdir(&directories) else {
+            bail!("no directory volume to start in");
+        };
+        Some(volume.target.clone())
     };
     let Some(name) = name else {
-        return Ok(default.target.clone());
+        return Ok(default);
     };
 
     let absolute = is_absolute(name).then(|| container_path(name));
@@ -219,7 +234,10 @@ fn workdir(volumes: &[Volume], name: Option<&str>) -> Result<String> {
         })
         .collect();
     match matches.as_slice() {
-        [volume] => Ok(volume.target.clone()),
+        [volume] => Ok(Some(volume.target.clone())),
+        [] if directories.is_empty() => {
+            bail!("workdir '{wanted}' is not a directory volume, and there are none")
+        }
         [] => {
             let names: Vec<&str> = directories
                 .iter()
@@ -330,16 +348,21 @@ fn default_workdir<'a>(volumes: &[&'a Volume]) -> Option<&'a Volume> {
         .copied()
 }
 
-fn volumes(specs: &[String], host_paths: bool) -> Result<Vec<Volume>> {
+/// With the current directory first unless `scratch` or a volume is in the workspace
+fn volumes(specs: &[String], host_paths: bool, scratch: bool) -> Result<Vec<Volume>> {
     let mut volumes = specs
         .iter()
         .map(|spec| parse_volume(spec, host_paths))
         .collect::<Result<Vec<_>>>()?;
-    if !volumes.iter().any(Volume::in_workspace) {
-        volumes.insert(
-            0,
-            parse_volume(&paths::current_dir().to_string_lossy(), host_paths)?,
-        );
+    if !scratch && !volumes.iter().any(Volume::in_workspace) {
+        let current = paths::current_dir();
+        if is_refused(&current) {
+            bail!(
+                "refusing to mount {}, run with --scratch to mount no current directory",
+                current.display()
+            );
+        }
+        volumes.insert(0, parse_volume(&current.to_string_lossy(), host_paths)?);
     }
 
     let mut targets = HashSet::new();
@@ -364,10 +387,7 @@ fn parse_volume(spec: &str, host_paths: bool) -> Result<Volume> {
     if !source.exists() {
         bail!("{} does not exist", source.display());
     }
-    if [&paths::home(), Path::new("/")]
-        .iter()
-        .any(|dir| is_same_file(dir, &source))
-    {
+    if is_refused(&source) {
         bail!("refusing to mount {}", source.display());
     }
 
@@ -402,6 +422,13 @@ fn parse_volume(spec: &str, host_paths: bool) -> Result<Volume> {
         options: parts.get(2).map(ToString::to_string),
         name,
     })
+}
+
+/// The home or the root, which hold too much to hand an agent
+fn is_refused(source: &Path) -> bool {
+    [&paths::home(), Path::new("/")]
+        .iter()
+        .any(|dir| is_same_file(dir, source))
 }
 
 fn workdir_name(target: &str) -> &str {

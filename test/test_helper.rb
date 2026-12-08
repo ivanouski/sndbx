@@ -75,9 +75,9 @@ module SndbxTestHelper
   private
 
   # Without CLICOLOR_FORCE, which would color clap's errors
-  def sndbx(*args, env: {})
+  def sndbx(*args, env: {}, chdir: @work)
     env = { 'HOME' => @home, 'PATH' => @bin, 'CLICOLOR_FORCE' => nil, **XDG_ENV, **BUNDLER_ENV }.merge(env)
-    Result.new(*Open3.capture3(env, *COMMAND, *args, chdir: @work))
+    Result.new(*Open3.capture3(env, *COMMAND, *args, chdir: chdir))
   end
 
   def mkdir(path)

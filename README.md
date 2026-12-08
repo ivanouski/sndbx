@@ -54,6 +54,7 @@ sndbx run claude -v ./sdk:/opt/sdk:ro                 # mount a read-only SDK, s
 sndbx run claude -p 3000 -p 8080:80                   # publish ports, 3000 means 3000:3000
 sndbx run claude -k                                   # keep the container after it exits, for resume
 sndbx run claude --host-paths -v ../api               # mount at the host path, like /Users/me/src/api, not /workspace/api
+sndbx run claude --scratch                            # mount no current directory, start in the image's workdir, /workspace in the bundled images; works from ~
 sndbx run claude -- --memory=8g -e FOO=bar            # pass extra arguments to docker run
 sndbx exec my-project bash                            # run a command in a running sandbox
 sndbx resume my-project-1                             # restart a stopped sandbox
@@ -75,6 +76,7 @@ sndbx logs proxy -p                                   # with sandbox names, loca
 - passes `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the host
 - labels the container `sndbx.image=<name>`, which `exec`, `resume` and `list` find sandboxes by
 - names the container after the starting directory, `my-project`, then `my-project-1`, … Other characters than letters, digits, `_` and `-` become `-`. Override with `-- --name=<name>`.
+- with `--scratch`, mounts no current directory and starts in the image's own workdir, an empty `/workspace` in the bundled agent images, unless `-w` names a volume; `-v` still mounts. The container is named `scratch`, `scratch-1`, …, and its files go with it unless you `-k` keep it.
 
 Docker commands are logged to `~/.local/state/sndbx/sndbx.log` (`$XDG_STATE_HOME/sndbx/` if set). `sndbx logs commands --pretty` shows local times, the options without values next to the image, and a row for each other option, its values grouped in their order. A word after an option is taken as its value, except after the flags sndbx writes, so a flag of yours right before the image, like `-- --init`, shows the image as its value; colors are on a terminal unless `NO_COLOR` is set. Copy commands from the plain log, which keeps their quoting.
 

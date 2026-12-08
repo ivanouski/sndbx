@@ -286,6 +286,13 @@ class ZshCompletionTest < Minitest::Test
     assert_equal %w[project], complete('run claude -w ')
   end
 
+  def test_workdir_with_scratch_skips_the_current_directory
+    sdk = mkdir('work/sdk')
+
+    assert_empty complete('run claude --scratch -w ')
+    assert_equal %w[/opt/sdk], complete("run --scratch -v #{sdk}:/opt/sdk -w ")
+  end
+
   def test_workdir_completes_volumes
     api = mkdir('work/api')
     mkdir('work/web')

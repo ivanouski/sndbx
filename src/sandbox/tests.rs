@@ -35,7 +35,7 @@ fn sandbox(keep: bool, proxy: Option<Proxy>) -> Sandbox {
             name: Some("app".to_string()),
         }],
         ports: vec!["3000:3000".to_string()],
-        workdir: "/workspace/app".to_string(),
+        workdir: Some("/workspace/app".to_string()),
         proxy,
     }
 }
@@ -87,6 +87,15 @@ fn run_args_keep_the_container_and_put_the_proxy_before_the_docker_args() {
 fn run_args_without_a_name() {
     let args = sandbox(false, None).run_args("/home/ubuntu/.claude", None);
     assert!(!args.iter().any(|arg| arg.starts_with("--name")));
+}
+
+#[test]
+fn run_args_leave_the_image_workdir_be() {
+    let mut sandbox = sandbox(false, None);
+    sandbox.workdir = None;
+    let args = sandbox.run_args("/home/ubuntu/.claude", Some("scratch"));
+    assert!(args.contains(&"--name=scratch".to_string()));
+    assert!(!args.iter().any(|arg| arg.starts_with("--workdir")));
 }
 
 #[test]

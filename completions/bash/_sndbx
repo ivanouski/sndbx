@@ -117,7 +117,7 @@ _sndbx_run_option() {
 
 # Completes the options and their values, then the image
 _sndbx_run() {
-  local has_image=0 has_workspace=0 i option value
+  local has_image=0 has_workspace=0 scratch=0 i option value
   local -a workdirs=()
 
   # Look for an image and volumes before the current word, skipping option values
@@ -125,6 +125,7 @@ _sndbx_run() {
     _sndbx_run_option "${COMP_WORDS[i]}"
     if [[ -z "${option}" ]]; then
       [[ "${COMP_WORDS[i]}" == -* ]] || has_image=1
+      [[ "${COMP_WORDS[i]}" == --scratch ]] && scratch=1
       continue
     fi
     if [[ -z "${value}" ]]; then
@@ -149,14 +150,14 @@ _sndbx_run() {
       mapfile -t COMPREPLY < <(compgen -d -- "${cur}")
       ;;
     w)
-      # The current directory is mounted unless a volume is in the workspace
-      (( has_workspace )) || workdirs+=("${PWD##*/}")
+      # The current directory is mounted unless a volume is in the workspace or with --scratch
+      (( has_workspace || scratch )) || workdirs+=("${PWD##*/}")
       _sndbx_reply "${workdirs[*]}"
       ;;
     p) ;;
     *)
       if [[ "${cur}" == -* ]]; then
-        _sndbx_reply '-v --volume -w --workdir -p --publish -k --keep --host-paths -h --help'
+        _sndbx_reply '-v --volume -w --workdir -p --publish -k --keep --host-paths --scratch -h --help'
       elif (( ! has_image )); then
         _sndbx_reply_list configured
       fi

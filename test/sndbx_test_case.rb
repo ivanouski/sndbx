@@ -118,8 +118,8 @@ class SndbxTestCase < Minitest::Test
 
   private
 
-  def sndbx(*args, docker: true, env: {})
-    super(*args, env: {
+  def sndbx(*args, docker: true, env: {}, chdir: @work)
+    super(*args, chdir: chdir, env: {
       'PATH' => docker ? @bin : @no_bin,
       'DOCKER_LOG' => @docker_log,
       'DOCKER_IMAGES' => @docker_images,

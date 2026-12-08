@@ -46,7 +46,7 @@ _sndbx_add_workdir() {
 
 # Completes the workdir names of the volumes on the line
 _sndbx_workdirs() {
-  local has_workspace=0 i value expl
+  local has_workspace=0 scratch=0 i value expl
   local -a workdirs
 
   # Short options may be grouped after -k and -h, like -kv, with the value attached, after =, or in the next word
@@ -55,6 +55,7 @@ _sndbx_workdirs() {
       --volume) _sndbx_add_workdir "$words[++i]" ;;
       --volume=*) _sndbx_add_workdir "${words[i]#*=}" ;;
       --workdir|--publish|-[kh]#[wp]) (( i++ )) ;;
+      --scratch) scratch=1 ;;
       -[kh]#v*)
         value=${${words[i]#-[kh]#v}#=}
         [[ -n $value ]] || value=$words[++i]
@@ -63,8 +64,8 @@ _sndbx_workdirs() {
     esac
   done
 
-  # The current directory is mounted unless a volume is in the workspace
-  (( has_workspace )) || workdirs+=(${PWD:t})
+  # The current directory is mounted unless a volume is in the workspace or with --scratch
+  (( has_workspace || scratch )) || workdirs+=(${PWD:t})
   _wanted workdirs expl workdir compadd -a workdirs
 }
 
@@ -84,10 +85,11 @@ _sndbx_run() {
 
   _arguments -s \
     '*'{-v+,--volume=}'[Mount SRC at DST, /workspace/<basename> by default, or SRC with --host-paths]:volume:{_sndbx_volume}' \
-    '(-w --workdir)'{-w+,--workdir=}"[Start in /workspace/<NAME>, the volume of that basename with --host-paths, or NAME if it's absolute]:workdir:{_sndbx_workdirs}" \
+    '(-w --workdir)'{-w+,--workdir=}"[Start in /workspace/<NAME>, the volume of that basename with --host-paths, or NAME if it's absolute; the image's workdir by default with --scratch]:workdir:{_sndbx_workdirs}" \
     '*'{-p+,--publish=}'[Publish a port as HOST:CONTAINER]:port: ' \
     '(-k --keep)'{-k,--keep}'[Keep the container after it exits]' \
     '--host-paths[Mount volumes without a DST, and the current directory, at their host path]' \
+    "--scratch[Mount no current directory and start in the image's workdir unless -w names a volume]" \
     '(- *)'{-h,--help}'[Print help]' \
     '1:image:{_sndbx_names images image configured}'
 }
