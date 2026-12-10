@@ -390,6 +390,122 @@ class RunTest < SndbxTestCase
                  sndbx('run', 'claude', '--scratch', '-w', 'api')
   end
 
+  def test_run_mounts_the_scratch_volume
+    write_scratch_settings
+
+    result = sndbx('run', 'claude')
+
+    assert_equal "==> Starting project\n", result.out
+    assert_equal [*run_options('project'), *volume('project'), *scratch_volume, *config_volume, *TERMINAL_ENV,
+                  'sndbx:claude'],
+                 docker_calls.last
+    assert File.directory?(File.join(@home, '.scratch'))
+  end
+
+  def test_run_with_scratch_starts_in_the_scratch_volume
+    write_scratch_settings
+
+    result = sndbx('run', 'claude', '--scratch')
+
+    assert_equal "==> Starting scratch\n", result.out
+    assert_equal ['run', '--rm', '-it', '--label=sndbx.image=claude', '--name=scratch', '--workdir=/scratch',
+                  *scratch_volume, *config_volume, *TERMINAL_ENV, 'sndbx:claude'],
+                 docker_calls.last
+  end
+
+  def test_run_with_scratch_and_workdir_leaves_the_scratch_volume
+    write_scratch_settings
+    sdk = mkdir('work/sdk')
+
+    sndbx('run', 'claude', '--scratch', '-v', "#{sdk}:/opt/sdk", '-w', '/opt/sdk')
+
+    assert_equal ['run', '--rm', '-it', '--label=sndbx.image=claude', '--name=sdk', '--workdir=/opt/sdk',
+                  *scratch_volume, '-v', "#{sdk}:/opt/sdk", *config_volume, *TERMINAL_ENV, 'sndbx:claude'],
+                 docker_calls.last
+  end
+
+  def test_workdir_names_the_scratch_volume_by_its_path
+    write_scratch_settings
+
+    result = sndbx('run', 'claude', '-w', '/scratch')
+
+    assert_equal "==> Starting scratch\n", result.out
+    assert_includes docker_calls.last, '--workdir=/scratch'
+  end
+
+  def test_scratch_volume_in_the_workspace_still_mounts_the_current_directory
+    write_scratch_settings('~/.scratch:/workspace/scratch')
+
+    sndbx('run', 'claude')
+
+    assert_equal [*run_options('project'), *volume('project'), *volume('scratch', File.join(@home, '.scratch')),
+                  *config_volume, *TERMINAL_ENV, 'sndbx:claude'],
+                 docker_calls.last
+  end
+
+  def test_scratch_volume_keeps_its_options
+    write_scratch_settings('~/.scratch:/scratch:ro')
+
+    sndbx('run', 'claude')
+
+    assert_includes docker_calls.last, "#{@home}/.scratch:/scratch:ro"
+  end
+
+  def test_scratch_volume_target_must_be_unique
+    write_scratch_settings
+    other = mkdir('other')
+
+    assert_error "scratch_volume in #{settings_path} and another volume are both mounted at /scratch",
+                 sndbx('run', 'claude', '-v', "#{other}:/scratch")
+  end
+
+  def test_scratch_volume_target_must_differ_from_the_current_directory
+    write_scratch_settings('~/.scratch:/workspace/project')
+
+    assert_error "scratch_volume in #{settings_path} and another volume are both mounted at /workspace/project",
+                 sndbx('run', 'claude')
+  end
+
+  def test_scratch_volume_must_not_overlap_a_volume
+    write_scratch_settings
+    other = mkdir('other')
+
+    assert_error "scratch_volume in #{settings_path} is mounted at /scratch, which overlaps the volume at /scratch/sub",
+                 sndbx('run', 'claude', '-v', "#{other}:/scratch/sub")
+  end
+
+  def test_scratch_volume_must_not_overlap_the_config_directory
+    write_scratch_settings('~/.scratch:/home/ubuntu')
+
+    assert_error "scratch_volume in #{settings_path} is mounted at /home/ubuntu, which overlaps the config directory " \
+                 'at /home/ubuntu/.claude',
+                 sndbx('run', 'claude')
+    refute File.exist?(File.join(@home, '.scratch'))
+  end
+
+  def test_failed_run_does_not_create_the_scratch_volume
+    write_scratch_settings
+
+    assert_error "refusing to mount #{@home}, run with --scratch to mount no current directory",
+                 sndbx('run', 'claude', chdir: @home)
+    refute File.exist?(File.join(@home, '.scratch'))
+  end
+
+  def test_refuses_to_mount_home_as_the_scratch_volume
+    write_scratch_settings('~:/scratch')
+
+    assert_error "refusing to mount #{@home}, set scratch_volume in #{settings_path} to another directory",
+                 sndbx('run', 'claude')
+  end
+
+  def test_scratch_volume_must_be_a_directory
+    write_scratch_settings('~/scratch.txt:/scratch')
+    File.write(File.join(@home, 'scratch.txt'), '')
+
+    assert_error "#{@home}/scratch.txt is not a directory, set scratch_volume in #{settings_path} to one",
+                 sndbx('run', 'claude')
+  end
+
   def test_refuses_to_mount_home_as_the_current_directory
     write_claude_settings
 
@@ -622,5 +738,16 @@ class RunTest < SndbxTestCase
                    sndbx('run', 'claude')
     end
     assert_empty docker_builds
+  end
+
+  private
+
+  def write_scratch_settings(scratch_volume = '~/.scratch:/scratch')
+    write_settings(scratch_volume: scratch_volume, images: [{ name: 'claude' }])
+    add_docker_image('sndbx:claude')
+  end
+
+  def scratch_volume
+    ['-v', "#{@home}/.scratch:/scratch"]
   end
 end

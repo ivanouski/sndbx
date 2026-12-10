@@ -12,7 +12,7 @@ use crate::docker::{
 };
 use crate::proxy::{self, Hosts, LogOptions, Proxy};
 use crate::sandbox::{MOUNT_ROOT, Options, Sandbox};
-use crate::settings::{self, Allow, IMAGES_DIR_SETTING, Image, Settings};
+use crate::settings::{self, Allow, IMAGES_DIR_SETTING, Image, SCRATCH_VOLUME_SETTING, Settings};
 use crate::{Result, allowlist, paths, print_line, print_status, unique};
 
 /// Usage first
@@ -45,6 +45,7 @@ enum Commands {
         before_help = format!(
             "Runs a sandboxed image from {}.\n\
              Mounts the current directory unless a volume has no DST or one in {MOUNT_ROOT}, or with --scratch.\n\
+             Mounts `{SCRATCH_VOLUME_SETTING}` from the settings too, if set.\n\
              Passes DOCKER_ARGS to docker run after the docker_args in the settings.\n\
              Builds the image first if it doesn't exist and `{IMAGES_DIR_SETTING}` has a Dockerfile for its tag; \
              pull or build any other image yourself.",
@@ -131,7 +132,8 @@ struct Run {
         allow_hyphen_values = true,
         help = format!(
             "Start in {MOUNT_ROOT}/<NAME>, the volume of that basename with --host-paths, or NAME if it's absolute; \
-             the last directory volume without a DST or in {MOUNT_ROOT} by default, the image's workdir with --scratch"
+             the last directory volume without a DST or in {MOUNT_ROOT} by default; with --scratch, the {SCRATCH_VOLUME_SETTING}, \
+             or the image's workdir without one"
         )
     )]
     workdir: Option<String>,
@@ -158,8 +160,13 @@ struct Run {
     )]
     host_paths: bool,
 
-    /// Mount no current directory and start in the image's workdir unless -w names a volume
-    #[arg(long)]
+    #[arg(
+        long,
+        help = format!(
+            "Mount no current directory and start in the {SCRATCH_VOLUME_SETTING}, or the image's workdir without one, \
+             unless -w names a volume"
+        )
+    )]
     scratch: bool,
 
     /// More docker run arguments
@@ -350,6 +357,7 @@ fn run(args: Run) -> Result<()> {
         keep: args.keep,
         host_paths: args.host_paths || image.host_paths,
         scratch: args.scratch,
+        scratch_volume: settings.scratch_volume(),
         docker_args: args.docker_args,
         proxy: proxy_for(&settings, &image)?,
     };

@@ -54,7 +54,7 @@ sndbx run claude -v ./sdk:/opt/sdk:ro                 # mount a read-only SDK, s
 sndbx run claude -p 3000 -p 8080:80                   # publish ports, 3000 means 3000:3000
 sndbx run claude -k                                   # keep the container after it exits, for resume
 sndbx run claude --host-paths -v ../api               # mount at the host path, like /Users/me/src/api, not /workspace/api
-sndbx run claude --scratch                            # mount no current directory, start in the image's workdir, /workspace in the bundled images; works from ~
+sndbx run claude --scratch                            # mount no current directory, start in scratch_volume, or the image's workdir; works from ~
 sndbx run claude -- --memory=8g -e FOO=bar            # pass extra arguments to docker run
 sndbx exec my-project bash                            # run a command in a running sandbox
 sndbx resume my-project-1                             # restart a stopped sandbox
@@ -76,7 +76,8 @@ sndbx logs proxy -p                                   # with sandbox names, loca
 - passes `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` from the host
 - labels the container `sndbx.image=<name>`, which `exec`, `resume` and `list` find sandboxes by
 - names the container after the starting directory, `my-project`, then `my-project-1`, … Other characters than letters, digits, `_` and `-` become `-`. Override with `-- --name=<name>`.
-- with `--scratch`, mounts no current directory and starts in the image's own workdir, an empty `/workspace` in the bundled agent images, unless `-w` names a volume; `-v` still mounts. The container is named `scratch`, `scratch-1`, …, and its files go with it unless you `-k` keep it.
+- mounts `scratch_volume` from the settings, if set, in every sandbox; `-w` takes its path, and it doesn't keep the current directory from being mounted. It can't hold `/workspace`, or hold or sit in another volume or the config directory, which would leave empty mount points on the host.
+- with `--scratch`, mounts no current directory and starts in `scratch_volume`, whose files stay on the host, or without it in the image's own workdir, an empty `/workspace` in the bundled agent images, whose files go with the container unless you `-k` keep it; `-w` picks a volume instead, and `-v` still mounts. The container is named `scratch`, `scratch-1`, …
 
 Docker commands are logged to `~/.local/state/sndbx/sndbx.log` (`$XDG_STATE_HOME/sndbx/` if set). `sndbx logs commands --pretty` shows local times, the options without values next to the image, and a row for each other option, its values grouped in their order. A word after an option is taken as its value, except after the flags sndbx writes, so a flag of yours right before the image, like `-- --init`, shows the image as its value; colors are on a terminal unless `NO_COLOR` is set. Copy commands from the plain log, which keeps their quoting.
 
@@ -88,6 +89,7 @@ Settings live in `~/.config/sndbx/settings.yml` (`$XDG_CONFIG_HOME/sndbx/` if se
 tag_prefix: sndbx # optional, images are tagged <tag_prefix>:<name>
 images_dir: ~/src/sndbx/images # optional, where build finds images, defaults to the images/ sndbx was built with
 docker_args: ["--security-opt=no-new-privileges", "--pids-limit=4096"] # optional, docker run arguments for every image
+scratch_volume: ~/.scratch:/scratch # optional, SRC:DST[:OPTS] mounted in every sandbox and created if missing; run --scratch starts in it
 proxy: # optional, turns the proxy on
   image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
   allow: listed # optional, the hosts in allowed_hosts; all lets every host through

@@ -3,6 +3,7 @@
 # optional, docker run arguments for every image, before the image's own; these two harden the sandbox, see the README
 # ~/ expands in the paths of --env-file, --label-file, -v, --volume and --mount's source
 docker_args: ['--security-opt=no-new-privileges', '--pids-limit=4096']
+# scratch_volume: ~/.scratch:/scratch # optional, SRC:DST[:OPTS] mounted in every sandbox and created if missing; run --scratch starts in it
 # optional, runs sandboxes behind a proxy that lets through only the hosts in ~/.config/sndbx/allowed_hosts, or every one, see the README
 # proxy:
 #   image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029

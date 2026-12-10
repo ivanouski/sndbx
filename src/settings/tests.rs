@@ -11,6 +11,37 @@ fn tag_prefixes() {
 }
 
 #[test]
+fn scratch_volume_targets() {
+    for (spec, target) in [
+        ("~/.scratch:/scratch", "/scratch"),
+        ("scratch:/a/b:ro", "/a/b"),
+        ("/x:/", "/"),
+    ] {
+        assert_eq!(scratch_volume_target(spec), Some(target), "{spec}");
+    }
+    for invalid in [
+        "~/.scratch",
+        "~/.scratch:scratch",
+        ":/scratch",
+        "~/.scratch::ro",
+        "a:/b:ro:x",
+        "",
+    ] {
+        assert_eq!(scratch_volume_target(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn mount_root_holders() {
+    for holder in ["/", "/workspace", "/workspace/", "/a/../workspace", "/a/.."] {
+        assert!(holds_mount_root(holder), "{holder}");
+    }
+    for other in ["/scratch", "/workspace/scratch", "/work", "/workspaces"] {
+        assert!(!holds_mount_root(other), "{other}");
+    }
+}
+
+#[test]
 fn example_parses() {
     let example = parse(EXAMPLE).unwrap();
     assert_eq!(

@@ -85,11 +85,11 @@ _sndbx_run() {
 
   _arguments -s \
     '*'{-v+,--volume=}'[Mount SRC at DST, /workspace/<basename> by default, or SRC with --host-paths]:volume:{_sndbx_volume}' \
-    '(-w --workdir)'{-w+,--workdir=}"[Start in /workspace/<NAME>, the volume of that basename with --host-paths, or NAME if it's absolute; the image's workdir by default with --scratch]:workdir:{_sndbx_workdirs}" \
+    '(-w --workdir)'{-w+,--workdir=}"[Start in /workspace/<NAME>, the volume of that basename with --host-paths, or NAME if it's absolute; the last directory volume without a DST or in /workspace by default; with --scratch, the scratch_volume, or the image's workdir without one]:workdir:{_sndbx_workdirs}" \
     '*'{-p+,--publish=}'[Publish a port as HOST:CONTAINER]:port: ' \
     '(-k --keep)'{-k,--keep}'[Keep the container after it exits]' \
     '--host-paths[Mount volumes without a DST, and the current directory, at their host path]' \
-    "--scratch[Mount no current directory and start in the image's workdir unless -w names a volume]" \
+    "--scratch[Mount no current directory and start in the scratch_volume, or the image's workdir without one, unless -w names a volume]" \
     '(- *)'{-h,--help}'[Print help]' \
     '1:image:{_sndbx_names images image configured}'
 }

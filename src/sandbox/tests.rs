@@ -33,6 +33,7 @@ fn sandbox(keep: bool, proxy: Option<Proxy>) -> Sandbox {
             target: "/workspace/app".to_string(),
             options: Some("ro".to_string()),
             name: Some("app".to_string()),
+            scratch: false,
         }],
         ports: vec!["3000:3000".to_string()],
         workdir: Some("/workspace/app".to_string()),
@@ -96,6 +97,65 @@ fn run_args_leave_the_image_workdir_be() {
     let args = sandbox.run_args("/home/ubuntu/.claude", Some("scratch"));
     assert!(args.contains(&"--name=scratch".to_string()));
     assert!(!args.iter().any(|arg| arg.starts_with("--workdir")));
+}
+
+/// A directory volume, `name` for one in the workspace
+fn directory_volume(target: &str, name: Option<&str>, scratch: bool) -> Volume {
+    Volume {
+        source: std::env::temp_dir(),
+        target: target.to_string(),
+        options: None,
+        name: name.map(ToString::to_string),
+        scratch,
+    }
+}
+
+#[test]
+fn workdir_is_never_the_scratch_volume_by_default() {
+    let volumes = [
+        directory_volume("/opt/sdk", None, false),
+        directory_volume("/workspace/scratch", None, true),
+    ];
+    assert_eq!(
+        workdir(&volumes, None, false).unwrap().as_deref(),
+        Some("/opt/sdk")
+    );
+}
+
+#[test]
+fn workdir_with_scratch_is_the_scratch_volume() {
+    let volumes = [
+        directory_volume("/workspace/app", Some("app"), false),
+        directory_volume("/scratch", None, true),
+    ];
+    assert_eq!(
+        workdir(&volumes, None, true).unwrap().as_deref(),
+        Some("/scratch")
+    );
+    assert_eq!(
+        workdir(&volumes, Some("app"), true).unwrap().as_deref(),
+        Some("/workspace/app")
+    );
+    assert_eq!(workdir(&volumes[..1], None, true).unwrap(), None);
+}
+
+#[test]
+fn workdir_takes_the_scratch_volume_by_its_path_only() {
+    let volumes = [
+        directory_volume("/workspace/app", Some("app"), false),
+        directory_volume("/workspace/scratch", None, true),
+    ];
+    assert_eq!(
+        workdir(&volumes, Some("/workspace/scratch"), false)
+            .unwrap()
+            .as_deref(),
+        Some("/workspace/scratch")
+    );
+    let error = workdir(&volumes, Some("scratch"), false).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "workdir 'scratch' is not a directory volume, expected one of: app, /workspace/scratch"
+    );
 }
 
 #[test]

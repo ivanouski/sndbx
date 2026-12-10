@@ -7,12 +7,14 @@ use anyhow::{Context, bail};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::paths::{HOME_PREFIX, HOME_SHORTHAND, expand_path};
+use crate::paths::{HOME_PREFIX, HOME_SHORTHAND, expand_path, is_absolute, normalize};
+use crate::sandbox::MOUNT_ROOT;
 use crate::{Abort, Result, paths};
 use de::{optional_text, or_default, strings, text};
 pub use edit::{Added, NewEntry, add_image, comment_out_image};
 
 pub const IMAGES_DIR_SETTING: &str = "images_dir";
+pub const SCRATCH_VOLUME_SETTING: &str = "scratch_volume";
 const DEFAULT_TAG_PREFIX: &str = "sndbx";
 /// What docker allows between the lowercase alphanumeric words of a repository name
 const TAG_PREFIX_SEPARATORS: [char; 4] = ['.', '_', '-', '/'];
@@ -64,6 +66,9 @@ struct File {
     #[serde(deserialize_with = "strings")]
     docker_args: Vec<String>,
     proxy: Option<Proxy>,
+    /// Docker's `SRC:DST[:OPTS]`, mounted in every sandbox; `run --scratch` starts in it
+    #[serde(deserialize_with = "optional_text")]
+    scratch_volume: Option<String>,
     images: Option<Vec<Entry>>,
 }
 
@@ -234,6 +239,15 @@ impl Settings {
         self.file.proxy.as_ref()
     }
 
+    /// With SRC expanded like the other paths in the settings
+    pub fn scratch_volume(&self) -> Option<String> {
+        let (source, rest) = self.file.scratch_volume.as_deref()?.split_once(':')?;
+        Some(format!(
+            "{}:{rest}",
+            expand_path(source, Some(&dir())).display()
+        ))
+    }
+
     fn images(&self) -> &[Entry] {
         self.file.images.as_deref().unwrap_or_default()
     }
@@ -274,6 +288,21 @@ fn validate(content: &str, path: &Path) -> Result<Settings> {
             "invalid {}: proxy.image must be an image like ubuntu/squid",
             path.display()
         );
+    }
+
+    if let Some(spec) = file.scratch_volume.as_deref() {
+        let Some(target) = scratch_volume_target(spec) else {
+            bail!(
+                "invalid {}: {SCRATCH_VOLUME_SETTING} must be SRC:DST[:OPTS] with an absolute DST, e.g. ~/.scratch:/scratch",
+                path.display()
+            );
+        };
+        if holds_mount_root(target) {
+            bail!(
+                "invalid {}: {SCRATCH_VOLUME_SETTING} can't be mounted at {target}, which would hold {MOUNT_ROOT}",
+                path.display()
+            );
+        }
     }
 
     Ok(Settings { file })
@@ -388,6 +417,20 @@ fn config_target_problem(target: &str) -> Option<&'static str> {
 /// No whitespace, and no leading `-` that would make it an option
 fn is_valid_image(image: &str) -> bool {
     !image.is_empty() && !image.starts_with('-') && !image.contains(char::is_whitespace)
+}
+
+/// The `DST` of `SRC:DST[:OPTS]`, `None` unless it's in that form with an absolute `DST`
+fn scratch_volume_target(spec: &str) -> Option<&str> {
+    let parts: Vec<&str> = spec.split(':').collect();
+    let ([_, target] | [_, target, _]) = parts.as_slice() else {
+        return None;
+    };
+    (!parts.contains(&"") && is_absolute(target)).then_some(*target)
+}
+
+/// Whether a mount at `target` would hold the ones in `MOUNT_ROOT`; the root also can't be mounted over
+fn holds_mount_root(target: &str) -> bool {
+    Path::new(MOUNT_ROOT).starts_with(normalize(Path::new(target)))
 }
 
 /// Lowercase alphanumeric words joined by single `.`, `_`, `-` or `/`, like `sndbx` or `my.org/sndbx`

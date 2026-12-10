@@ -53,6 +53,37 @@ class SettingsTest < SndbxTestCase
     assert_match(/\AError: invalid #{Regexp.escape(settings_path)}: /, result.err)
   end
 
+  def test_invalid_scratch_volume
+    %w[~/.scratch ~/.scratch:scratch].each do |scratch_volume|
+      write_settings(scratch_volume: scratch_volume, images: [])
+
+      assert_error "invalid #{settings_path}: scratch_volume must be SRC:DST[:OPTS] with an absolute DST, " \
+                   'e.g. ~/.scratch:/scratch',
+                   sndbx('run', 'claude')
+    end
+  end
+
+  def test_scratch_volume_must_not_hold_the_workspace
+    %w[/workspace /].each do |target|
+      write_settings(scratch_volume: "~/.scratch:#{target}", images: [])
+
+      assert_error "invalid #{settings_path}: scratch_volume can't be mounted at #{target}, " \
+                   'which would hold /workspace',
+                   sndbx('run', 'claude')
+    end
+  end
+
+  def test_relative_scratch_volume_resolves_against_the_settings_dir
+    write_settings(scratch_volume: 'scratch:/scratch', images: [{ name: 'claude' }])
+    add_docker_image('sndbx:claude')
+
+    sndbx('run', 'claude')
+
+    scratch_dir = File.join(@home, '.config', 'sndbx', 'scratch')
+    assert File.directory?(scratch_dir)
+    assert_includes docker_calls.last, "#{scratch_dir}:/scratch"
+  end
+
   def test_relative_config_dir_resolves_against_the_settings_dir
     write_settings(images: [{ name: 'claude', user: 'ubuntu', config_dir: 'claude-docker' }])
     add_docker_image('sndbx:claude')
@@ -123,7 +154,7 @@ class SettingsTest < SndbxTestCase
     write_settings(tag_prefx: 'mine', images: [])
 
     assert_settings_error 'unknown field `tag_prefx`, expected one of `tag_prefix`, `images_dir`, `docker_args`, ' \
-                          '`proxy`, `images`',
+                          '`proxy`, `scratch_volume`, `images`',
                           sndbx('list', 'configured')
   end
 
